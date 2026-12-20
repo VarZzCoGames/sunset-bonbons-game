@@ -1,0 +1,52 @@
+name: Build Sunset Bonbons debug APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sunset-bonbons-android
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nieuwste Sunset Bonbons updatepakket uitpakken
+        working-directory: .
+        run: |
+          ZIP=$(ls "Sunset Bonbons updatepakket v"*.zip | sort -V | tail -1)
+          echo "Canoniek pakket: $ZIP"
+          test -f "$ZIP"
+          unzip -o "$ZIP"
+          test -f sunset-bonbons-android/www/index.html
+          if grep -q "SUNSET_BONBONS_PLACEHOLDER" sunset-bonbons-android/www/index.html; then
+            echo "FOUT: www/index.html is nog de placeholder; exporteer eerst de echte Sunset Bonbons game."
+            exit 1
+          fi
+          grep -q 'android:screenOrientation="portrait"' sunset-bonbons-android/android/app/src/main/AndroidManifest.xml
+          grep 'screenOrientation' sunset-bonbons-android/android/app/src/main/AndroidManifest.xml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Android SDK klaarzetten
+        working-directory: .
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)
+          echo "Gevonden: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - run: npm ci
+      - run: npx cap sync android
+      - run: echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+      - run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        working-directory: sunset-bonbons-android/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sunset-bonbons-debug-apk
+          path: sunset-bonbons-android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
